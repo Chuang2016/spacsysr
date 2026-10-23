@@ -1,3 +1,20 @@
+# spacsysr 0.8.0
+
+- New soil oxygen module (`R/soil_o2.R`): `gas_diffusivity_mq()`
+  (Millington-Quirk relative diffusivity), `soil_o2_profile()`
+  (steady-state diffusion-consumption O2 profile from layer moisture
+  and heterotrophic respiration) and `o2_response_factors()` (O2
+  control of denitrification, nitrification and the N2O/(N2O+N2)
+  product ratio). `spacsys_lite_run()` gains an opt-in
+  `params$use_o2_module`: daily O2 profiles replace the WFPS proxies
+  in `soilcn_lite_step()` (new `o2_pct` argument) and two extra
+  outputs `o2_top` / `o2_root` are returned when it is on (output
+  is otherwise identical to < 0.8.0; default behaviour unchanged). Designed for calibration/validation
+  against measured soil O2, temperature and moisture in upland N2O
+  studies; see the new `soil-o2-n2o` vignette with a synthetic
+  90-day upland example dataset (`inst/extdata/upland_weather.csv`,
+  `upland_o2_obs.csv`; generators in `data-raw/`).
+
 # spacsysr 0.6.1
 
 - Real NWP forecasts, no API key: new `openmeteo_forecast()` (deterministic

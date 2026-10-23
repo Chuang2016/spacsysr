@@ -1,0 +1,250 @@
+---
+title: "土壤氧气模块与旱地 N2O 校正验证教程"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Soil oxygen module and upland N2O calibration}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>",
+                      fig.width = 7, fig.height = 4)
+library(spacsysr)
+metrics <- function(sim, obs) {
+  ok <- !is.na(sim) & !is.na(obs); sim <- sim[ok]; obs <- obs[ok]
+  c(n = length(obs), RMSE = sqrt(mean((sim - obs)^2)),
+    PBIAS = 100 * sum(sim - obs) / sum(obs),
+    R2 = suppressWarnings(cor(sim, obs)^2),
+    NSE = 1 - sum((obs - sim)^2) / sum((obs - mean(obs))^2))
+}
+```
+
+# 1. 为什么需要土壤氧气模块
+
+旱地 N₂O 排放的经典经验框架是 WFPS（充水孔隙度）：Linn & Doran
+(1984) 提出反硝化在 WFPS > 60–70% 后启动；Bateman & Baggs (2005)
+进一步证明 35–60% WFPS 时 N₂O 主要来自硝化、70% 时几乎全部来自
+反硝化。但 WFPS 只是**氧气可获得性的代理变量**——真正的近端驱动
+是土壤 O₂：
+
+- 降雨/灌溉后孔隙充水，气体扩散系数骤降（水中比空气中慢约
+  $10^4$ 倍），O₂ 供应跟不上呼吸消耗，厌氧微域形成；
+- 温度升高 → 呼吸耗氧加快 → 厌氧加剧（Butterbach-Bahl et al.
+  2013 指出反硝化 Q₁₀ 高于土壤 CO₂ 排放 Q₁₀，原因正在于此）；
+- 全球反硝化综合分析（225 项研究）表明：反硝化速率随土壤 O₂
+  含量**升高而降低**，而 N₂O/(N₂O+N₂) 产物比随 O₂ **升高而升高**
+  （均值约 0.33）——即部分缺氧时 N₂O 占比最高、完全厌氧时多还原
+  为 N₂。
+
+v0.8.0 新增的土壤氧气模块把这条链显式化：由含水量算气体扩散、
+由呼吸算耗氧，解出 O₂ 剖面，再以 O₂ 直接调控硝化、反硝化与
+N₂O 产物比。**你实测的土壤 O₂、温度、水分正好可以逐项校正与
+验证这个模块**——这是 WFPS 代理框架做不到的。
+
+# 2. 模块原理（三个方程）
+
+## 2.1 气体扩散：Millington-Quirk 公式
+
+$$D_p/D_0 = \epsilon^{10/3} / \Phi^2$$
+
+$\epsilon$ 为充气孔隙度（= 孔隙度 − 含水量），$\Phi$ 为总孔隙度。
+该公式在完整土柱上表现最好（Jin & Jury 1996）。含水量从田间持
+水量升到近饱和时，$D_p/D_0$ 下降约两个数量级——这是雨后 O₂ 骤
+降的物理根源。自由空气中 $D_0 \propto T^{1.75}$ 做温度订正。
+
+```{r}
+gas_diffusivity_mq(eps_air = c(0.25, 0.15, 0.05), porosity = 0.45)
+```
+
+## 2.2 O₂ 剖面：稳态扩散–消耗平衡
+
+一维稳态下，任一深度处的向下 O₂ 通量 = 该深度以下的总耗氧量
+（底部零通量边界）。耗氧量由异养呼吸给出（RQ 换算：g O₂ =
+g C × 32/12 × rq）。从地表（O₂ = 20.9%）向下逐层积分
+通量/扩散系数，即得每层中点 O₂ 浓度（`soil_o2_profile()`）：
+
+```{r}
+soil_o2_profile(theta = c(0.20, 0.22, 0.24), sat = c(0.45, 0.45, 0.45),
+                depth_mm = c(200, 300, 500), resp_c = c(3, 1.5, 0.5))
+soil_o2_profile(theta = c(0.40, 0.42, 0.44), sat = c(0.45, 0.45, 0.45),
+                depth_mm = c(200, 300, 500), resp_c = c(3, 1.5, 0.5))
+```
+
+## 2.3 O₂ 响应三因子（`o2_response_factors()`）
+
+| 因子 | 形式 | 含义 |
+|---|---|---|
+| `f_denit` | Hill 递减：$1/(1+(O_2/K)^n)$ | 反硝化受 O₂ 抑制，半活性点 `o2_k_denit`（默认 2%） |
+| `f_nit_o2` | Michaelis-Menten，大气处归一化为 1 | 硝化的 O₂ 限制，`o2_km_nit`（默认 1%） |
+| `n2o_ratio` | 随 O₂ 单调升 | N₂O/(N₂O+N₂) 产物比，`n2o_ratio_min/max`（默认 0.02/0.6），半升点 `o2_k_ratio`（默认 3%） |
+
+```{r}
+o2_response_factors(c(20.9, 10, 5, 2, 0.5, 0))
+```
+
+在 `spacsys_lite_run()` 中设 `params$use_o2_module = TRUE` 即启用：
+驱动每天用当日含水量 + 前一日呼吸算 O₂ 剖面，逐层传入
+`soilcn_lite_step(o2_pct = ...)`，替代原来的 WFPS 代理因子与固定
+`n2o_frac_denitrif`。输出新增 `o2_top`（表层 O₂%）与 `o2_root`
+（根区加权 O₂%）两列（仅模块开启时出现，关闭时输出与旧版完全一致）。
+
+# 3. 示例数据
+
+包内附 90 天旱地玉米季合成示例（`inst/extdata/`，生成脚本
+`data-raw/o2_upland_example.R`；"观测"由真值参数 + 独立呼吸模型
++ 真实量级的噪声生成，用于演示方法、非实测）：
+
+- `upland_weather.csv`：逐日气象（含 38/45mm 暴雨事件）；
+- `upland_o2_obs.csv`：实测式数据——10cm 土温、10/20/30cm 含水量
+  与 O₂ 浓度（逐日）、静态箱 N₂O 通量（每 3 天 + 施肥后 5 天
+  加密，共 36 个观测日，单位 mg N m⁻² d⁻¹）。
+
+真值参数：`o2_k_denit = 1.2, n2o_ratio_max = 0.5, o2_k_ratio = 2.0`；
+真值季 N₂O 总量 1.17 kg/ha。
+
+```{r}
+ext <- system.file("extdata", package = "spacsysr")
+weather <- read.csv(file.path(ext, "upland_weather.csv"))
+weather$date <- as.Date(weather$date)
+obs <- read.csv(file.path(ext, "upland_o2_obs.csv"))
+obs$date <- as.Date(obs$date)
+head(obs, 3)
+soil <- soil_init(depth_mm = c(200, 300, 500), fc = c(0.30, 0.29, 0.28),
+                  wp = c(0.12, 0.11, 0.105), sat = c(0.45, 0.45, 0.44),
+                  soc = c(1500, 800, 400), nh4_init = 0.5, no3_init = 1.0)
+fert <- data.frame(date = as.Date(c("2026-05-28", "2026-07-01")),
+                   nh4_add = c(9, 7), no3_add = c(0, 0))
+mz <- crop_default_params("maize")
+w <- weather_complete(weather, lat_deg = 32, t_base = 8)
+```
+
+# 4. 第一步：O₂ 剖面验证（用你的 O₂ 实测）
+
+思路：用**实测含水量**驱动 `soil_o2_profile()`，呼吸由 lite 基础
+运行的异养呼吸 `co2_c` 按 SOC 权重分层。先看原始结果：
+
+```{r}
+base <- spacsys_lite_run(w, soil, crop = mz, n_inputs = fert, lat_deg = 32)
+soc_w <- c(0.55, 0.30, 0.15)
+theta_obs <- as.matrix(obs[, c("theta_10", "theta_20", "theta_30")])
+o2_obs <- as.matrix(obs[, c("o2_10", "o2_20", "o2_30")])
+o2_drive <- function(mult) t(sapply(seq_len(nrow(obs)), function(d)
+  soil_o2_profile(theta_obs[d, ], c(0.45, 0.45, 0.44),
+                  c(200, 300, 500), base$co2_c[d] * soc_w * mult,
+                  t_soil = obs$tsoil_10[d])))
+o2_raw <- o2_drive(1)
+round(metrics(o2_raw[, 3], o2_obs[, 3]), 2)   # 30 cm: 明显高估
+```
+
+30cm 处模拟 O₂ 显著高于实测（PBIAS 很大）：原因是 lite 的 C 库
+给出的呼吸（约 1.5 g C m⁻² d⁻¹）远低于温暖农田的真实土壤呼吸
+（5–10）。**这正是 O₂ 实测的价值——它直接暴露了呼吸量的偏差。**
+规范做法是先用实测土壤 CO₂ 通量率定呼吸；没有 CO₂ 通量时，
+退而用一个呼吸倍率对 O₂ 数据拟合：
+
+```{r}
+mults <- seq(0.5, 6, by = 0.25)
+rms <- sapply(mults, function(m) sqrt(mean((o2_drive(m) - o2_obs)^2)))
+mult_best <- mults[which.min(rms)]
+o2_sim <- o2_drive(mult_best)
+cat("呼吸倍率 =", mult_best, "\n")
+for (j in 1:3) cat("深度", j, ":", round(metrics(o2_sim[, j], o2_obs[, j]), 2), "\n")
+```
+
+```{r fig-o2, fig.height = 3.2}
+par(mfrow = c(1, 3))
+for (j in 1:3) {
+  plot(obs$date, o2_obs[, j], pch = 19, col = "firebrick", ylim = c(0, 21),
+       xlab = "date", ylab = "O2 %", main = paste0("depth ", j))
+  lines(obs$date, o2_sim[, j], col = "steelblue", lwd = 2)
+}
+```
+
+校正后三层 NSE 0.80/0.75/0.62、PBIAS < 6%——剖面动态（雨后深层
+O₂ 骤降、旱期恢复）被抓住。注意倍率与扩散参数存在相关性：
+O₂ 数据约束的是"消耗/扩散"之比，单独定倍率时不要再同时调
+孔隙度。
+
+# 5. 第二步：N₂O 校正（用你的通量实测）
+
+开启 O₂ 模块后，N₂O 主要由两个参数控制：`o2_k_denit`（反硝化
+启动的 O₂ 阈值）与 `n2o_ratio_max`（产物比上限）。二维网格
+搜索最小化观测日 RMSE：
+
+```{r}
+run_o2 <- function(k_denit, ratio_max) {
+  p <- spacsys_default_params()
+  p$use_o2_module <- TRUE
+  p$o2_k_denit <- k_denit; p$n2o_ratio_max <- ratio_max; p$o2_k_ratio <- 2.0
+  spacsys_lite_run(w, soil, crop = mz, params = p,
+                   n_inputs = fert, lat_deg = 32)$n2o * 1000
+}
+obs_n2o <- obs$n2o_mgN_m2_d
+def <- run_o2(2.0, 0.6)                       # 包默认参数
+cat("默认参数:", round(metrics(def, obs_n2o), 2), "\n")
+grid <- expand.grid(k = seq(0.6, 3.0, by = 0.3),
+                    r = seq(0.3, 0.7, by = 0.05))
+grid$rmse <- mapply(function(k, r) metrics(run_o2(k, r), obs_n2o)[["RMSE"]],
+                    grid$k, grid$r)
+best <- grid[which.min(grid$rmse), ]
+cal <- run_o2(best$k, best$r)
+cat("率定结果: o2_k_denit =", best$k, ", n2o_ratio_max =", best$r,
+    " (真值 1.2 / 0.5)\n")
+cat("率定后:", round(metrics(cal, obs_n2o), 2), "\n")
+cat("季总量 kg/ha: 默认", round(sum(def) / 100, 2),
+    "| 率定", round(sum(cal) / 100, 2), " (真值 1.17)\n")
+```
+
+```{r fig-n2o, fig.height = 3.2}
+plot(obs$date, def, type = "l", lty = 2, col = "grey50",
+     xlab = "date", ylab = "N2O mg N m-2 d-1")
+lines(obs$date, cal, col = "steelblue", lwd = 2)
+points(obs$date, obs_n2o, pch = 19, col = "firebrick")
+legend("topright", c("default", "calibrated", "observed"),
+       col = c("grey50", "steelblue", "firebrick"),
+       lty = c(2, 1, NA), pch = c(NA, NA, 19), bty = "n")
+```
+
+默认参数高估季总量约 2.7 倍（PBIAS +155%），率定后 PBIAS 降至
+约 0%、季总量 1.25 vs 真值 1.17 kg/ha。两个参数存在相关性
+（k 偏大时 r 偏小也能拟合），36 个观测日下找回的是"参数组合"
+而非各自真值——增加观测日（尤其雨后加密）可收紧。
+
+# 6. 换成你自己的数据：操作清单
+
+1. **数据对齐**：把你的实测整理成与 `upland_o2_obs.csv` 相同的
+   列（日期、土温、各深度含水量与 O₂、N₂O 通量）；深度不同没
+   关系，改 `soil_init()` 分层与列名映射即可；
+2. **先验 O₂**：按第 4 节流程，用实测含水量驱动剖面，对比实测
+   O₂；偏差大先查呼吸（有 CO₂ 通量数据优先用它率定），再查
+   孔隙度（sat 是否实测）；
+3. **再校 N₂O**：O₂ 验证通过后，再按第 5 节对通量做参数率定；
+   顺序不要反——O₂ 不对时调 N₂O 参数是在拟合误差；
+4. **留一季验证**：率定参数冻结，用另一季数据独立检验；
+5. **报告**：记录率定参数、指标变化与不确定性（参数相关性）。
+
+# 7. 局限（诚实清单）
+
+- 稳态假设：日内尺度上 O₂ 近似平衡，逐日步长下成立；小时级
+  "热时刻"（暴雨后数小时）抓不到，需要亚日步长；
+- 剖面用层中点代表整层，表层 0–5cm 的强梯度被平滑；
+- 团聚体内部厌氧（微域）未显式模拟，其效应被 `o2_k_denit` 等
+  参数吸收——这是率定参数带土壤特异性的根本原因；
+- 呼吸倍率法是权宜：有条件时用实测土壤 CO₂ 通量约束呼吸。
+
+# 参考文献
+
+- Linn, D.M. & Doran, J.W. (1984). Effect of water-filled pore
+  space on carbon dioxide and nitrous oxide production in tilled
+  and nontilled soils. SSSAJ 48, 1267-1272.
+- Millington, R.J. & Quirk, J.P. (1961). Permeability of porous
+  solids. Trans. Faraday Soc. 57, 1200-1207.
+- Bateman, E.J. & Baggs, E.M. (2005). Contributions of nitrification
+  and denitrification to N2O emissions from soils at different
+  water-filled pore space. Biol. Fertil. Soils 41, 379-388.
+- Butterbach-Bahl, K. et al. (2013). Nitrous oxide emissions from
+  soils: how well do we understand the processes and their controls?
+  Phil. Trans. R. Soc. B 368, 20130122.
+- Global synthesis of soil denitrification (2022). Agric. Ecosyst.
+  Environ.: 反硝化速率与 N₂O 产物比对土壤 O₂ 的响应（225 项研究）。

@@ -121,7 +121,11 @@ root_weights <- function(zmid_mm, root_depth_mm) {
 #'   \code{n_denitrified} (g N m-2 d-1), \code{co2_c} (g C m-2 d-1,
 #'   heterotrophic), \code{ch4} (g CH4 m-2 d-1), \code{co2_auto_c}
 #'   (autotrophic, g C m-2 d-1), \code{co2_total_c} (g C m-2 d-1),
-#'   \code{pond_mm} (ponded water depth, mm; 0 unless \code{ponding}).
+#'   \code{pond_mm} (ponded water depth, mm; 0 unless \code{ponding}),
+#'   \code{o2_top}, \code{o2_root} (soil O2 \% in the top layer and
+#'   root-zone mean; these two columns are present only when
+#'   \code{params$use_o2_module = TRUE}, see
+#'   \code{\link{soil_o2_profile}}).
 #'   Soil CH4 follows manual eq. 210-215 via \code{\link{ch4_lite_step}};
 #'   autotrophic CO2 via \code{\link{co2_autotrophic}}.
 #' @export
@@ -153,6 +157,18 @@ spacsys_lite_run <- function(weather, soil, crop = crop_default_params(),
 
   pstate <- plant_init(crop)
   n_day <- nrow(weather)
+
+  ## soil oxygen module state: previous day's heterotrophic
+  ## respiration per layer drives today's O2 profile (steady state)
+  o2_on <- isTRUE(params$use_o2_module)
+  if (o2_on) {
+    dp <- spacsys_default_params()
+    for (nm in grep("^o2_|^n2o_ratio_", names(dp), value = TRUE))
+      if (is.null(params[[nm]])) params[[nm]] <- dp[[nm]]
+  }
+  co2_het_prev <- rep(0.5, n_layer)
+  o2_prof <- NULL
+  o2_top_v <- o2_root_v <- numeric(n_day)
   out <- data.frame(
     date = weather$date, dindex = 0, lai = 0,
     w_leaf = 0, w_stem = 0, w_root = 0, w_grain = 0, growth = 0,
@@ -257,6 +273,16 @@ spacsys_lite_run <- function(weather, soil, crop = crop_default_params(),
     ## correct bookkeeping where local pools were depleted
     pstate$n_uptake <- pstate$n_uptake - (up_tot - up_actual)
 
+    ## soil oxygen profile from today's moisture + yesterday's
+    ## respiration (module on: O2 replaces WFPS proxies in soil C/N)
+    if (o2_on) {
+      o2_prof <- soil_o2_profile(theta, soil$sat, soil$depth_mm,
+                                 co2_het_prev, t_soil = tavg,
+                                 rq = params$o2_rq)
+      o2_top_v[d] <- o2_prof[1]
+      o2_root_v[d] <- sum(o2_prof * rw)
+    }
+
     ## soil C/N per layer
     theta_pct <- theta * 100
     co2_het <- numeric(n_layer)
@@ -267,7 +293,9 @@ spacsys_lite_run <- function(weather, soil, crop = crop_default_params(),
              nh4 = nh4[i], no3 = no3[i]),
         tsoil = tavg, theta_pct = theta_pct[i],
         sat_pct = soil$sat[i] * 100, ph = soil$ph[i],
-        depth_m = depth_m[i], params = params)
+        depth_m = depth_m[i],
+        o2_pct = if (o2_on) o2_prof[i] else NULL,
+        params = params)
       c_litter[i] <- s$pools$c_litter; c_humus[i] <- s$pools$c_humus
       nh4[i] <- s$pools$nh4; no3[i] <- s$pools$no3
       n2o_soil <- n2o_soil + s$n2o
@@ -278,6 +306,7 @@ spacsys_lite_run <- function(weather, soil, crop = crop_default_params(),
       out$co2_c[d] <- out$co2_c[d] + s$co2_c
       co2_het[i] <- s$co2_c
     }
+    co2_het_prev <- co2_het
 
     ## methane per layer (manual eq. 210-215, lite pool formulation).
     ## Substrate = anoxic (root + heterotrophic) respiration.
@@ -346,6 +375,12 @@ spacsys_lite_run <- function(weather, soil, crop = crop_default_params(),
     out$n_leached[d] <- leached
     out$n_runoff[d] <- n_runoff
     out$pond_mm[d] <- pond_mm
+  }
+  ## O2 columns exist only when the module ran (output schema stays
+  ## identical to < 0.8.0 otherwise)
+  if (o2_on) {
+    out$o2_top <- o2_top_v
+    out$o2_root <- o2_root_v
   }
   out
 }

@@ -59,6 +59,17 @@ spacsys_default_params <- function() {
     f_het_meth = 0.05,  # fraction of heterotrophic respiration feeding
                        # methanogenic substrate (rest = non-methanogenic
                        # anaerobic CO2); root respiration fully counts
+    ## soil oxygen module (R/soil_o2.R; driver_lite only)
+    use_o2_module = FALSE,  # master switch: O2 profile controls
+                            # nitrification / denitrification / N2O
+                            # product ratio instead of WFPS proxies
+    o2_k_denit = 2.0,   # % O2 at half-maximal denitrification activity
+    o2_exp_denit = 2.0, # Hill exponent of denitrification O2 inhibition
+    o2_km_nit = 1.0,    # % O2, Michaelis constant for nitrification
+    o2_k_ratio = 3.0,   # % O2 at half-rise of the N2O product ratio
+    n2o_ratio_min = 0.02,  # N2O/(N2O+N2) under anoxia
+    n2o_ratio_max = 0.6,   # N2O/(N2O+N2) under aerated conditions
+    o2_rq = 1.0,        # respiratory quotient (mol O2 per mol CO2)
     ## misc
     n2o_emit_frac = 0.9,   # daily fraction of N2O pool emitted
     wfps_crit = 0.9, wfps_range = 0.3

@@ -25,6 +25,12 @@
 #' @param ph soil pH.
 #' @param depth_m layer thickness (m).
 #' @param up_nh4,up_no3 plant uptake from this layer (g N m-2 d-1).
+#' @param o2_pct optional soil O2 concentration (\% by volume) for
+#'   this layer. When supplied (soil oxygen module, see
+#'   \code{\link{soil_o2_profile}}), O2 replaces the WFPS proxies:
+#'   nitrification is scaled by its O2 limitation, denitrification by
+#'   its O2 inhibition, and the fixed \code{n2o_frac_denitrif} by the
+#'   O2-dependent product ratio (\code{\link{o2_response_factors}}).
 #' @param params parameter list from
 #'   \code{\link{spacsys_default_params}}.
 #' @return A list with updated \code{pools} and fluxes
@@ -33,6 +39,7 @@
 #' @export
 soilcn_lite_step <- function(pools, tsoil, theta_pct, sat_pct, ph,
                              depth_m, up_nh4 = 0, up_no3 = 0,
+                             o2_pct = NULL,
                              params = spacsys_default_params()) {
   f_td <- f_temp_q10(tsoil, q10 = params$q10_decom,
                      t_base = params$tbase_decom)
@@ -61,8 +68,10 @@ soilcn_lite_step <- function(pools, tsoil, theta_pct, sat_pct, ph,
   ## nitrification (simplified)
   f_t <- f_temp_q10(tsoil, q10 = params$q10_n, t_base = params$tbase_n)
   conc <- function(x) x / depth_m
+  of <- if (!is.null(o2_pct)) o2_response_factors(o2_pct, params)
+  fw_nit <- if (!is.null(of)) fw * of$f_nit_o2 else fw
   n_nit <- nitrif_simplified(conc(nh4), conc(no3), params$knitri,
-                             f_t, fw, f_ph_nitrif(ph))
+                             f_t, fw_nit, f_ph_nitrif(ph))
   n_nit <- min(n_nit * depth_m, nh4)
   nh4 <- nh4 - n_nit
   no3 <- no3 + n_nit
@@ -72,14 +81,17 @@ soilcn_lite_step <- function(pools, tsoil, theta_pct, sat_pct, ph,
   ## denitrification (simplified)
   fw_den <- f_water_denitrif(theta_pct, theta_s = sat_pct,
                              delta_theta = params$delta_theta_denit)
+  if (!is.null(of)) fw_den <- of$f_denit
   n_den <- denitrif_simplified(conc(no3), params$kdeni,
                                f_t, fw_den, params$n_half)
   n_den <- min(n_den, no3)
   no3 <- no3 - n_den
   ## N2O fraction declines toward full saturation: prolonged anoxia
   ## drives denitrification to completion (N2), so N2O peaks at
-  ## intermediate wetness (lite approximation)
-  n2o_frac_eff <- params$n2o_frac_denitrif * (1 - 0.8 * fw_den)
+  ## intermediate wetness (lite approximation). With the O2 module
+  ## the product ratio comes from O2 directly (rises with O2).
+  n2o_frac_eff <- if (!is.null(of)) of$n2o_ratio
+    else params$n2o_frac_denitrif * (1 - 0.8 * fw_den)
   n2o_den <- n_den * n2o_frac_eff
 
   list(pools = list(c_litter = c_litter, c_humus = c_humus,
