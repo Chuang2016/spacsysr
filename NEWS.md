@@ -1,3 +1,16 @@
+# spacsysr 0.8.3
+
+- Rice crop defaults recalibrated against Ziyang yield
+  (obs 8.58/8.52/7.63 t/ha 2016-2018): rue 3.2, sla 0.03,
+  add_req 100/900/700, larger transplant w0, lower n_conc.
+  Simulated yield 6.94/7.37/6.03 t/ha (-13 to -21%).
+  Key finding: single basal dose with 50% NO3 lost ~7 of
+  13 g N m-2 to denitrification; split urea (NH4:NO3 = 0.7:0.3,
+  basal/tillering/panicle) was required for realistic growth.
+- CH4 defaults: f_het_meth 0.25, ch4_f_ch4_co2 0.35,
+  ch4_eta_inhib 0.05, up_frac_max 1.0. Ziyang: CH4 R2 = 0.35
+  (mean 0.205 vs obs 0.201), N2O R2 = 0.37.
+
 # spacsysr 0.8.2
 
 - Ponding gains `target_schedule` (data.frame date/target_mm step
