@@ -108,6 +108,18 @@ root_weights <- function(zmid_mm, root_depth_mm) {
 #'   (new output column \code{pond_mm}); diffusive soil CH4/N2O are
 #'   routed through the ponded water
 #'   (\code{\link{pond_gas_step}}) instead of directly to the air.
+#' @param sowing_dates optional Date vector of annual sowing /
+#'   transplanting dates. On each date the crop state is reset via
+#'   \code{\link{plant_init}} (phenology, biomass, LAI, root depth)
+#'   while soil C/N/water pools carry over across years; a fraction
+#'   \code{params$residue_return_frac} (default 0.3) of the standing
+#'   biomass carbon returns to the top-layer litter pool. Without
+#'   this, a multi-year run matures once and never regrows.
+#'   Methane parameters are read from \code{params}:
+#'   \code{ch4_vr_max}, \code{ch4_vs_max}, \code{ch4_kr},
+#'   \code{ch4_ks}, \code{ch4_ko2}, \code{ch4_eta_inhib},
+#'   \code{ch4_f_ch4_co2}, \code{ch4_k_diff}, \code{ch4_o2_rol_rate}
+#'   (defaults match \code{\link{ch4_lite_step}}).
 #' @return A data.frame with one row per day: \code{date},
 #'   \code{dindex}, \code{lai}, \code{w_leaf}, \code{w_stem},
 #'   \code{w_root}, \code{w_grain} (g DM m-2), \code{growth} (g m-2 d-1),
@@ -132,11 +144,19 @@ root_weights <- function(zmid_mm, root_depth_mm) {
 spacsys_lite_run <- function(weather, soil, crop = crop_default_params(),
                              params = spacsys_default_params(),
                              n_inputs = NULL, lat_deg = 35,
-                             ponding = FALSE) {
+                             ponding = FALSE, sowing_dates = NULL) {
   weather <- weather_complete(weather, lat_deg, t_base = crop$tbase)
   irrig <- if ("irrig" %in% names(weather))
     ifelse(is.na(weather$irrig), 0, weather$irrig) else rep(0, nrow(weather))
   if (!is.null(n_inputs)) n_inputs$date <- as.Date(n_inputs$date)
+  if (!is.null(sowing_dates)) sowing_dates <- as.Date(sowing_dates)
+  ## methane / residue defaults (match ch4_lite_step defaults)
+  ch4_def <- list(ch4_vr_max = 0.005, ch4_vs_max = 5e-6, ch4_kr = 10,
+                  ch4_ks = 10, ch4_ko2 = 5, ch4_eta_inhib = 0.1,
+                  ch4_f_ch4_co2 = 0.3, ch4_k_diff = 0.05,
+                  ch4_o2_rol_rate = 0.3, residue_return_frac = 0.3)
+  for (nm in names(ch4_def))
+    if (is.null(params[[nm]])) params[[nm]] <- ch4_def[[nm]]
 
   ## ponding options
   pond_on <- !isFALSE(ponding)
@@ -181,6 +201,15 @@ spacsys_lite_run <- function(weather, soil, crop = crop_default_params(),
 
   for (d in seq_len(n_day)) {
     tavg <- weather$tavg[d]
+
+    ## annual sowing: reset crop, keep soil pools; residue to litter
+    if (!is.null(sowing_dates) && weather$date[d] %in% sowing_dates) {
+      standing_c <- 0.45 * (pstate$w_leaf + pstate$w_stem +
+                            pstate$w_root + pstate$w_grain)
+      c_litter[1] <- c_litter[1] +
+        params$residue_return_frac * standing_c
+      pstate <- plant_init(crop)
+    }
 
     ## fertiliser events -> top layer
     if (!is.null(n_inputs)) {
@@ -324,7 +353,16 @@ spacsys_lite_run <- function(weather, soil, crop = crop_default_params(),
                          w_root = pstate$w_root * rw[i],
                          w_leaf = pstate$w_leaf, f_root = rw[i],
                          z_mid = zmid[i] / 1000,
-                         bulk_density = soil$bulk_density[i])
+                         bulk_density = soil$bulk_density[i],
+                         vr_max = params$ch4_vr_max,
+                         vs_max = params$ch4_vs_max,
+                         kr_ch4 = params$ch4_kr,
+                         ks_ch4 = params$ch4_ks,
+                         ko2 = params$ch4_ko2,
+                         eta_inhib = params$ch4_eta_inhib,
+                         f_ch4_co2 = params$ch4_f_ch4_co2,
+                         k_diff = params$ch4_k_diff,
+                         o2_rol_rate = params$ch4_o2_rol_rate)
       ch4_con[i] <- m$ch4_con
       ch4_diff <- ch4_diff + m$diffusion
       ch4_bypass <- ch4_bypass + m$plant_transport + m$ebullition

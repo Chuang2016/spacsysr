@@ -118,7 +118,7 @@ ch4_lite_step <- function(ch4_con, t_soil, wfps, theta, depth_m,
                           vr_max = 0.005, vs_max = 5e-6,
                           kr_ch4 = 10, ks_ch4 = 10, ko2 = 5,
                           eta_inhib = 0.1, k_diff = 0.05,
-                          o2_rol_rate = 0.3, ...) {
+                          o2_rol_rate = 0.3, f_ch4_co2 = 0.3, ...) {
   ch4_air <- 1.4e-3
   ## soil O2 from air-filled porosity + radial oxygen loss from roots
   ## (aerenchyma); the latter keeps rhizospheric oxidation alive in
@@ -127,7 +127,7 @@ ch4_lite_step <- function(ch4_con, t_soil, wfps, theta, depth_m,
     min(30, o2_rol_rate * w_root)
 
   ## production from anoxic respiration (eq. 213)
-  prod <- ch4_production(r_substrate, f_ch4_co2 = 0.3,
+  prod <- ch4_production(r_substrate, f_ch4_co2 = f_ch4_co2,
                         eta_inhib = eta_inhib, o2_con = o2_con)
 
   ## sinks evaluated at the current pool concentration

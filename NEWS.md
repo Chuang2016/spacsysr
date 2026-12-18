@@ -1,3 +1,23 @@
+# spacsysr 0.8.1
+
+- `spacsys_lite_run()` gains `sowing_dates`: annual crop reset
+  (phenology/biomass/LAI/root depth) on each sowing/transplanting
+  date while soil C/N/water pools carry over; a fraction
+  `params$residue_return_frac` (default 0.3) of standing biomass C
+  returns to top-layer litter. Fixes multi-year runs maturing once
+  and never regrowing (LAI ~ 0 in later years).
+- Methane kinetics exposed via `params` in the lite driver:
+  `ch4_vr_max`, `ch4_vs_max`, `ch4_kr`, `ch4_ks`, `ch4_ko2`,
+  `ch4_eta_inhib`, `ch4_f_ch4_co2`, `ch4_k_diff`, `ch4_o2_rol_rate`
+  (previously `ch4_lite_step()` defaults were used silently and
+  `f_ch4_co2` was hard-coded 0.3; now an argument).
+- CH4 substrate defaults calibrated on Ziyang paddy SR treatment
+  (2016-2018, n = 82): `f_het_meth` 0.05 -> 1.0,
+  `ch4_f_ch4_co2` 0.3 -> 0.45, `ch4_eta_inhib` 0.1 (unchanged;
+  smaller values degraded r). Simulated CH4 mean 0.208 vs observed
+  0.201 g m-2 d-1, r = 0.30 (was mean 0.022, r = 0.17). With
+  database parameters and sowing reset, N2O r = 0.79 (R2 = 0.62).
+
 # spacsysr 0.8.0
 
 - New soil oxygen module (`R/soil_o2.R`): `gas_diffusivity_mq()`
