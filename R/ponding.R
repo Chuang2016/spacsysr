@@ -42,10 +42,13 @@ pond_water_step <- function(pond_mm, precip, irrig, pet,
                             theta_top, sat_top, depth_top_mm,
                             bund_mm = 80, k_perc = 2, k_evap = 1.0,
                             target_mm = NULL) {
-  ## auto-irrigation to target depth (paddy water management)
+  ## auto-irrigation to target depth (paddy water management);
+  ## excess above target drains (midseason drainage / final dry-down)
   irrig_auto <- if (!is.null(target_mm))
     max(0, target_mm - pond_mm) else 0
   pond_mm <- pond_mm + precip + irrig + irrig_auto
+  drain_mm <- if (!is.null(target_mm)) max(0, pond_mm - target_mm) else 0
+  pond_mm <- pond_mm - drain_mm
   ## pond water saturates the topsoil
   need <- max(0, sat_top - theta_top) * depth_top_mm
   fill <- min(pond_mm, need)
@@ -61,7 +64,7 @@ pond_water_step <- function(pond_mm, precip, irrig, pet,
   overflow <- max(0, pond_mm - bund_mm)
   pond_mm <- pond_mm - overflow
   list(pond_mm = pond_mm, theta_top = theta_top,
-       irrig_auto_mm = irrig_auto, perc_mm = perc,
+       irrig_auto_mm = irrig_auto, perc_mm = perc + drain_mm,
        evap_mm = evap, overflow_mm = overflow)
 }
 

@@ -56,13 +56,13 @@ spacsys_default_params <- function() {
     up_frac_max = 0.5,  # max fraction of root-zone mineral N taken up
                        # per day (uptake kinetics; lite model only)
     ## lite methane substrate (driver_lite)
-    f_het_meth = 1.0,   # fraction of heterotrophic respiration feeding
+    f_het_meth = 0.7,   # fraction of heterotrophic respiration feeding
                        # methanogenic substrate (rest = non-methanogenic
                        # anaerobic CO2); root respiration fully counts.
                        # Ziyang paddy calibration 2026-12-18 (was 0.05,
                        # which under-predicted CH4 ~9x)
     ## lite methane kinetics (driver_lite -> ch4_lite_step)
-    ch4_vr_max = 0.005, ch4_vs_max = 5e-6, ch4_kr = 10, ch4_ks = 10,
+    ch4_vr_max = 0.001, ch4_vs_max = 1e-6, ch4_kr = 10, ch4_ks = 10,
     ch4_ko2 = 5, ch4_eta_inhib = 0.1, ch4_f_ch4_co2 = 0.45,
     ch4_k_diff = 0.05, ch4_o2_rol_rate = 0.3,
     residue_return_frac = 0.3,  # standing biomass C returned to litter

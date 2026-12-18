@@ -1,3 +1,19 @@
+# spacsysr 0.8.2
+
+- Ponding gains `target_schedule` (data.frame date/target_mm step
+  function in `ponding` list): seasonal water-depth management
+  (shallow -> deep flood -> midseason drainage -> refill -> dry-down)
+  instead of a constant target. `pond_water_step()` now drains
+  excess above target. Constant-depth ponding erased interannual
+  CH4 differences; with the Ziyang database irrigation schedule
+  CH4 r rose 0.30 -> 0.56.
+- CH4 defaults recalibrated (Ziyang SR 2016-2018, n = 82):
+  `f_het_meth` 0.7, `ch4_f_ch4_co2` 0.45, `ch4_eta_inhib` 0.1,
+  `ch4_vr_max` 0.001, `ch4_vs_max` 1e-6. CH4 mean 0.187 vs obs
+  0.201 g m-2 d-1, R2 = 0.31; N2O R2 = 0.40 (both > 0.3).
+  Deepening 2016 flood 65 -> 80/100 mm had no effect (soil already
+  saturated).
+
 # spacsysr 0.8.1
 
 - `spacsys_lite_run()` gains `sowing_dates`: annual crop reset

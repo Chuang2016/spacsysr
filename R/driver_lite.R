@@ -161,9 +161,17 @@ spacsys_lite_run <- function(weather, soil, crop = crop_default_params(),
   ## ponding options
   pond_on <- !isFALSE(ponding)
   pond_opt <- list(bund_mm = 80, k_perc = 2, k_evap = 1.0,
-                   k_oxw = 0.5, k_transfer = 0.3, target_mm = NULL)
+                   k_oxw = 0.5, k_transfer = 0.3, target_mm = NULL,
+                   target_schedule = NULL)
   if (is.list(ponding))
     pond_opt[names(ponding)] <- ponding
+  ## target_schedule: data.frame(date, target_mm); step function,
+  ## value holds until next row (shallow -> deep -> drainage -> refill)
+  if (!is.null(pond_opt$target_schedule)) {
+    ts <- pond_opt$target_schedule
+    ts$date <- as.Date(ts$date); ts <- ts[order(ts$date), ]
+    pond_opt$target_schedule <- ts
+  }
   pond_mm <- 0; ch4_diss <- 0; n2o_diss <- 0
 
   n_layer <- nrow(soil)
@@ -224,12 +232,18 @@ spacsys_lite_run <- function(weather, soil, crop = crop_default_params(),
     pet <- weather$pet[d]
     overflow_mm <- 0
     if (pond_on) {
+      tgt <- pond_opt$target_mm
+      if (!is.null(pond_opt$target_schedule)) {
+        ts <- pond_opt$target_schedule
+        k <- findInterval(weather$date[d], ts$date)
+        if (k >= 1) tgt <- ts$target_mm[k]
+      }
       pw <- pond_water_step(pond_mm, weather$precip[d], irrig[d], pet,
                             theta[1], soil$sat[1], soil$depth_mm[1],
                             bund_mm = pond_opt$bund_mm,
                             k_perc = pond_opt$k_perc,
                             k_evap = pond_opt$k_evap,
-                            target_mm = pond_opt$target_mm)
+                            target_mm = tgt)
       pond_mm <- pw$pond_mm
       theta[1] <- pw$theta_top
       overflow_mm <- pw$overflow_mm
